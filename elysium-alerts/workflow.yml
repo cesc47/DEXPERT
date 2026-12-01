@@ -1,0 +1,55 @@
+name: Elysium market-cap alerts
+
+on:
+  schedule:
+    - cron: "*/5 * * * *" # every 5 minutes (GitHub may delay runs a few minutes)
+  workflow_dispatch:
+    inputs:
+      test_notification:
+        description: "Send a test notification to check the phone setup"
+        type: boolean
+        default: false
+
+concurrency:
+  group: elysium-alerts
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # The list of tokens already notified lives in the Actions cache,
+      # so the repository doesn't get a commit on every run.
+      - name: Restore state
+        uses: actions/cache/restore@v4
+        with:
+          path: elysium-alerts/state.json
+          key: elysium-alerts-state-${{ github.run_id }}
+          restore-keys: elysium-alerts-state-
+
+      - name: Test notification
+        if: ${{ inputs.test_notification }}
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 -c "import sys; sys.path.insert(0,'elysium-alerts'); import alerts; alerts.notify('✅ Elysium alerts', 'Notificación de prueba: todo listo', 'https://montramarkets.xyz')"
+
+      - name: Check market caps
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ASCEND_API_URL: ${{ vars.ASCEND_API_URL }}
+          THRESHOLD_USD: ${{ vars.THRESHOLD_USD || '20000' }}
+        run: python3 elysium-alerts/alerts.py
+
+      - name: Save state
+        if: always() && hashFiles('elysium-alerts/state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: elysium-alerts/state.json
+          key: elysium-alerts-state-${{ github.run_id }}
